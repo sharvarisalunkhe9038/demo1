@@ -1,0 +1,62 @@
+# ml/train.py
+import pandas as pd
+from sklearn.model_selection import train_test_split
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score, classification_report
+
+def detect_target(df: pd.DataFrame):
+    # prefer 'target', 'label', 'y' (case-insensitive)
+    for c in df.columns:
+        if c.lower() in ("target", "label", "y"):
+            target = c
+            X = df.drop(columns=[target])
+            y = df[target]
+            return X, y, target
+    # fallback to last column
+    target = df.columns[-1]
+    X = df.drop(columns=[target])
+    y = df[target]
+    return X, y, target
+
+def preprocess_features(X: pd.DataFrame):
+    # You can replace this with your notebook's cleaning steps.
+    # Currently: simple one-hot encoding for categorical columns.
+    Xp = pd.get_dummies(X)
+    return Xp
+
+def train_from_csv(csv_path: str, test_size: float = 0.2, n_estimators: int = 100):
+    df = pd.read_csv(csv_path)
+    if df.empty:
+        raise ValueError("CSV is empty")
+    X_raw, y_raw, target_name = detect_target(df)
+    X = preprocess_features(X_raw)
+
+    # If y is categorical strings, factorize (remember mapping)
+    if y_raw.dtype == "object" or y_raw.dtype.name == "category":
+        y_numeric, uniques = pd.factorize(y_raw)
+        label_map = {int(i): str(v) for i, v in enumerate(uniques)}
+        y = pd.Series(y_numeric, index=y_raw.index)
+    else:
+        y = y_raw
+        label_map = None
+
+    stratify = y if len(set(y)) > 1 else None
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=test_size, random_state=42, stratify=stratify
+    )
+
+    clf = RandomForestClassifier(n_estimators=n_estimators, random_state=42)
+    clf.fit(X_train, y_train)
+
+    y_pred = clf.predict(X_test)
+    acc = accuracy_score(y_test, y_pred)
+    report = classification_report(y_test, y_pred, output_dict=True, zero_division=0)
+
+    bundle = {
+        "model": clf,
+        "features": list(X.columns),
+        "label_map": label_map,
+        "target_name": target_name
+    }
+
+    return {"bundle": bundle, "metrics": {"accuracy": float(acc), "report": report}, "shapes": {"train": X_train.shape, "test": X_test.shape}}

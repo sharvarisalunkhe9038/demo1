@@ -1,0 +1,32 @@
+# ml/test.py
+import pandas as pd
+from sklearn.metrics import accuracy_score, classification_report
+from .train import detect_target, preprocess_features
+
+def evaluate_bundle_on_csv(bundle: dict, csv_path: str):
+    df = pd.read_csv(csv_path)
+    if df.empty:
+        raise ValueError("CSV is empty")
+    X_raw, y_raw, target_name = detect_target(df)
+    X = preprocess_features(X_raw)
+    features = bundle["features"]
+    X = X.reindex(columns=features, fill_value=0)
+
+    model = bundle["model"]
+
+    # If bundle has label_map and y_raw are strings, map them to numeric for comparison
+    if bundle.get("label_map") is not None:
+        inv_map = {v: int(k) for k, v in bundle["label_map"].items()}
+        if y_raw.dtype == object or y_raw.dtype.name == "category":
+            y_numeric = y_raw.map(inv_map)
+        else:
+            y_numeric = y_raw
+    else:
+        y_numeric = y_raw
+
+    y_pred = model.predict(X)
+
+    acc = accuracy_score(y_numeric, y_pred)
+    report = classification_report(y_numeric, y_pred, output_dict=True, zero_division=0)
+
+    return {"accuracy": float(acc), "report": report}
